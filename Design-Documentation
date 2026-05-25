@@ -1,0 +1,251 @@
+# LinkedIn Agent – Design Document
+
+## Overview
+
+This document defines the architecture, data flow, and operational design of the LinkedIn Relationship Maintenance Agent. The system is designed to help maintain professional relationships by periodically suggesting and sending lightweight reconnect messages through a controlled, human-in-the-loop workflow.
+
+The system operates against a local contact dataset derived from an Excel export and maintained as a structured JSON file.
+
+---
+
+## Core Objective
+
+The goal of this system is to:
+
+* Maintain long-term professional relationships
+* Reduce cognitive overhead of remembering outreach
+* Ensure consistent but non-intrusive reconnection
+* Preserve human control over all outbound communication
+
+---
+
+## System Principles
+
+1. **Human-in-the-loop by default**
+
+   * No fully autonomous sending
+   * Every message requires explicit user approval
+
+2. **Single source of truth**
+
+   * All contact state is stored in `contacts.json`
+
+3. **Separation of concerns**
+
+   * Selection logic, messaging, and orchestration are separated
+
+4. **Low-frequency, high-quality outreach**
+
+   * Designed for relationship maintenance, not bulk messaging
+
+---
+
+## System Architecture
+
+### 1. Data Layer (Contacts Storage)
+
+**File:** `contacts.json`
+
+Stores all contact metadata:
+
+* name
+* linkedin_url
+* company (optional)
+* title (optional)
+* last_contacted
+* times_contacted
+* status
+
+This file is the system’s persistent memory.
+
+---
+
+### 2. Import Layer (Excel → JSON)
+
+**Script:** `import_contacts.py`
+
+Responsibilities:
+
+* Read LinkedIn export Excel file
+* Normalize column structure
+* Extract:
+
+  * name
+  * profile URL
+  * company
+  * title
+* Output standardized `contacts.json`
+
+---
+
+### 3. Intelligence Layer (Queue Manager)
+
+**Script:** `queue_manager.py`
+
+Responsibilities:
+
+* Load contacts.json
+* Filter eligible contacts using cooldown rules
+* Score contacts using priority logic:
+
+  * time since last contact
+  * seniority (title-based weighting)
+  * relationship frequency
+* Output ranked daily outreach list
+
+Key output:
+
+* Ordered list of contacts (candidate queue)
+
+---
+
+### 4. Interaction Layer (Review & Send)
+
+**Script:** `review_and_send.py`
+
+Responsibilities:
+
+* Load daily queue
+* For each contact:
+
+  * Open LinkedIn profile
+  * Generate message draft
+  * Append signature
+  * Display message to user
+  * Allow user actions:
+
+    * Send
+    * Edit
+    * Skip
+    * View only
+* Update contact memory after successful send
+
+---
+
+### 5. Orchestration Layer (Production Flow)
+
+**Script:** `run_daily_agent.py`
+
+This is the single entry point for daily use.
+
+Responsibilities:
+
+* Load contacts
+* Call `queue_manager.py` logic internally
+* Launch `review_and_send.py` workflow
+* Ensure consistent end-to-end execution
+
+This replaces manual multi-script execution.
+
+---
+
+### 6. Automation Layer (Browser Control)
+
+Uses Playwright to:
+
+* Open LinkedIn profile pages
+* Open messaging interface
+* Populate message textbox
+* Trigger send action (only after approval)
+
+---
+
+## Data Flow
+
+```
+Excel Export
+    ↓
+import_contacts.py
+    ↓
+contacts.json
+    ↓
+run_daily_agent.py (ORCHESTRATION)
+    ↓
+queue_manager logic (selection + ranking)
+    ↓
+review_and_send.py (user interaction)
+    ↓
+LinkedIn messaging execution
+    ↓
+contacts.json updated
+```
+
+---
+
+## Contact Lifecycle
+
+### Active
+
+Eligible for outreach
+
+### Cooling
+
+Recently contacted; excluded temporarily
+
+### Re-engaged
+
+Successfully contacted again
+
+---
+
+## Scoring Model
+
+Contacts are ranked using:
+
+* Recency Score (time since last contact)
+* Relationship Score (number of past interactions)
+* Seniority Score (title-based weighting)
+
+Total score determines daily priority order.
+
+---
+
+## Safety & Constraints
+
+* No fully automated message sending
+* User approval required for each message
+* Daily outreach limits enforced
+* Designed for low-volume, human-like communication patterns
+
+---
+
+## Future Enhancements
+
+### 1. Relationship Strength Modeling
+
+* classify contacts into tiers:
+
+  * close
+  * warm
+  * dormant
+
+### 2. Smart Personalization
+
+* include company and role context in messages
+* detect job changes
+
+### 3. Adaptive Cadence
+
+* dynamic cooldown periods per relationship tier
+
+### 4. Dashboard UI
+
+* replace CLI with visual queue management interface
+
+### 5. Analytics Layer
+
+* track response rates
+* optimize messaging style
+
+---
+
+## Summary
+
+This system is now a unified production workflow:
+
+* A single orchestration entry point
+* A ranked intelligence layer
+* A human-in-the-loop interaction layer
+* A persistent contact memory system
+
+The design prioritizes control, transparency, and sustainable relationship maintenance over automation volume.
